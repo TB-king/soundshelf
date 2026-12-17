@@ -1,0 +1,40 @@
+name: Build macOS 2.7.9 candidate
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  candidate:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Verify and unpack reviewed source
+        shell: bash
+        run: |
+          set -euo pipefail
+          printf '%s  %s\n' 'ae443786a3b6043be0cf715021153217fa4bced9e7c73daca8ee42bd4a32f0d6' 'SoundShelf-2.7.9-source.zip' | shasum -a 256 -c -
+          unzip -q SoundShelf-2.7.9-source.zip -d source
+      - name: Test, build and verify universal app
+        shell: bash
+        run: |
+          set -euo pipefail
+          bash source/macos/Tests/run-update-tests.sh
+          mkdir -p output
+          app="$PWD/output/音效库.app"
+          bash source/macos/build.sh "$app"
+          test "$(/usr/libexec/PlistBuddy -c 'Print CFBundleShortVersionString' "$app/Contents/Info.plist")" = 2.7.9
+          xcrun lipo -verify_arch arm64 x86_64 "$app/Contents/MacOS/SoundShelf"
+          codesign --verify --strict "$app"
+          ditto -c -k --keepParent "$app" output/SoundShelf-macOS-universal-2.7.9.zip
+          (cd output && shasum -a 256 SoundShelf-macOS-universal-2.7.9.zip > Mac-SHA256.txt)
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: SoundShelf-macOS-2.7.9-candidate
+          path: |
+            output/SoundShelf-macOS-universal-2.7.9.zip
+            output/Mac-SHA256.txt
+          if-no-files-found: error
+          retention-days: 14
